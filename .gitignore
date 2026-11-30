@@ -35,10 +35,14 @@ Thumbs.db
 # Logs
 *.log
 logs/
+storage/logs/
 
-# Reports and scan results
+# Reports, scan results and data
 reports/
 scan_results/
+storage/reports/
+storage/scan_results/
+storage/data/
 
 # Database
 *.db

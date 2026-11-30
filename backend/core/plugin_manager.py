@@ -54,7 +54,11 @@ class PluginManager:
             await self.initialize_plugin(plugin_name)
 
     async def execute_scan(
-        self, plugin_name: str, target: str, options: Optional[Dict] = None
+        self,
+        plugin_name: str,
+        target: str,
+        options: Optional[Dict] = None,
+        progress_cb=None,
     ) -> ScanResult:
         if plugin_name not in self.plugins:
             return ScanResult(
@@ -84,7 +88,7 @@ class PluginManager:
                 error_message=f"Invalid target for plugin '{plugin_name}'",
             )
         try:
-            result = await plugin.scan(target, options)
+            result = await plugin.scan(target, options, progress_cb)
             return result
         except Exception as e:
             return ScanResult(

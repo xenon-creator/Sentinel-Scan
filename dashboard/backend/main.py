@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from dashboard.config.settings import settings
+from dashboard.backend.settings import settings
 from dashboard.backend.database import MongoDB
 from dashboard.backend.routes import router as dashboard_router
 import uvicorn

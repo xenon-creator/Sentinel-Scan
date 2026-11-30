@@ -8,7 +8,11 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.1.0"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:5173"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:3000",
+        "http://localhost:4173",
+        "http://localhost:5173",
+    ]
     MONGODB_URL: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "sentinel_scan"
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -23,8 +27,8 @@ class Settings(BaseSettings):
     VIRUSTOTAL_API_KEY: Optional[str] = None
     ABUSEIPDB_API_KEY: Optional[str] = None
     OSV_API_BASE_URL: str = "https://api.osv.dev/v1"
-    REPORTS_DIR: str = "./reports"
-    SCAN_RESULTS_DIR: str = "./scan_results"
+    REPORTS_DIR: str = "./storage/reports"
+    SCAN_RESULTS_DIR: str = "./storage/scan_results"
 
     # OWASP ZAP Configuration
     ZAP_PROXY_HOST: str = "127.0.0.1"
@@ -32,7 +36,7 @@ class Settings(BaseSettings):
     ZAP_API_KEY: Optional[str] = None
     ZAP_SPIDER_TIMEOUT: int = 300        # 5 minutes
     ZAP_ACTIVE_SCAN_TIMEOUT: int = 1800  # 30 minutes
-    ZAP_LOG_FILE: str = "./logs/zap.log"
+    ZAP_LOG_FILE: str = "./storage/logs/zap.log"
 
     class Config:
         env_file = ".env"

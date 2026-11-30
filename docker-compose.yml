@@ -1,5 +1,3 @@
-
-
 services:
   # MongoDB Database
   mongodb:
@@ -10,20 +8,34 @@ services:
     volumes:
       - mongodb_data:/data/db
     environment:
-      - MONGO_INITDB_DATABASE=sentinel_scan
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-sentinel}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD not set}
+      MONGO_INITDB_DATABASE: sentinel_scan
     networks:
       - sentinel-network
     restart: unless-stopped
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh --quiet 2>/dev/null || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   # Redis Cache & Message Broker
   redis:
     image: redis:7-alpine
     container_name: sentinel-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD not set}
     ports:
       - "6379:6379"
     networks:
       - sentinel-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   # FastAPI Backend
   api:
@@ -34,42 +46,80 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - DEBUG=true
+      MONGODB_URL: mongodb://${MONGO_USER:-sentinel}:${MONGO_PASSWORD}@mongodb:27017/sentinel_scan?authSource=admin
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/0
+      DEBUG: "false"
     env_file:
       - .env
     volumes:
       - ./:/app
-      - ./reports:/app/reports
-      - ./scan_results:/app/scan_results
+      - ./storage/reports:/app/storage/reports
+      - ./storage/scan_results:/app/storage/scan_results
+      - ./storage/logs:/app/storage/logs
     depends_on:
-      - mongodb
-      - redis
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - sentinel-network
     restart: unless-stopped
-    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 4
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
-  # React Frontend (Development)
-  frontend:
+  # Celery Worker
+  worker:
     build:
-      context: ./dashboard/frontend
-      dockerfile: ../../docker/frontend.Dockerfile
-    container_name: sentinel-frontend
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./dashboard/frontend:/app
-      - /app/node_modules
+      context: .
+      dockerfile: ./docker/backend.Dockerfile
+    container_name: sentinel-worker
+    command: celery -A backend.celery_app worker --loglevel=info --queues=scans,enrichment
     environment:
-      - VITE_API_URL=http://localhost:8000
+      MONGODB_URL: mongodb://${MONGO_USER:-sentinel}:${MONGO_PASSWORD}@mongodb:27017/sentinel_scan?authSource=admin
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/0
     env_file:
       - .env
+    volumes:
+      - ./:/app
+      - ./storage/reports:/app/storage/reports
+      - ./storage/scan_results:/app/storage/scan_results
+      - ./storage/logs:/app/storage/logs
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - sentinel-network
     restart: unless-stopped
-    command: npm run dev -- --host
+
+  # Dashboard Frontend (production build served by nginx)
+  dashboard:
+    build:
+      context: ./dashboard/frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the static bundle at build time; the browser talks to
+        # the host-published core API port.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: sentinel-dashboard
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - sentinel-network
+    restart: unless-stopped
 
   # OWASP ZAP Daemon
   zap:
@@ -77,14 +127,20 @@ services:
     container_name: sentinel-zap
     command: >
       zap.sh -daemon -host 0.0.0.0 -port 8080
-      -config api.disablekey=true
-      -config api.addrs.addr.name=.*
-      -config api.addrs.addr.regex=true
+      -config api.key=${ZAP_API_KEY:-}
+      -config api.addrs.addr.name=sentinel-api
+      -config api.addrs.addr.regex=false
     ports:
       - "8080:8080"
     networks:
       - sentinel-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
 volumes:
   mongodb_data:

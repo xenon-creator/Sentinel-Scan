@@ -26,7 +26,9 @@ class NmapScanner(ScannerPlugin):
             print(f"❌ Failed to initialize Nmap: {e}")
             return False
 
-    async def scan(self, target: str, options: Optional[Dict] = None) -> ScanResult:
+    async def scan(
+        self, target: str, options: Optional[Dict] = None, progress_cb=None
+    ) -> ScanResult:
         if not self.initialized:
             await self.initialize()
         options = options or {}
@@ -36,11 +38,28 @@ class NmapScanner(ScannerPlugin):
         timing = timing_map.get(scan_speed, "-T3")
         nmap_args = f"{timing} -sV"
         start_time = datetime.utcnow()
+
+        async def _notify(phase: str, progress: int, message: str) -> None:
+            if progress_cb is not None:
+                await progress_cb(phase, progress, message)
+
         try:
+            await _notify(
+                "discovery", 20,
+                f"nmap host discovery + port scan on {target} (ports {port_range}, {nmap_args})",
+            )
             await asyncio.to_thread(
                 self.nm.scan, hosts=target, ports=port_range, arguments=nmap_args
             )
+            await _notify(
+                "service_detection", 70,
+                "nmap finished — parsing service/version results",
+            )
             findings = self.parse_output(self.nm)
+            await _notify(
+                "service_detection", 90,
+                f"nmap found {len(findings)} open ports",
+            )
             scan_duration = (datetime.utcnow() - start_time).total_seconds()
             return ScanResult(
                 scanner_name=self.name,

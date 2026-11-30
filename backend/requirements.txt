@@ -31,6 +31,9 @@ python-dotenv
 pyyaml
 jinja2
 
+# Rate Limiting
+slowapi
+
 # Testing
 pytest
 pytest-asyncio

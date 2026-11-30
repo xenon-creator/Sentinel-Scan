@@ -5,6 +5,7 @@ from typing import Optional
 from backend.services.abuseipdb_service import check_ip
 from backend.services.virustotal_service import scan_ip, scan_domain
 from backend.services.nvd_service import lookup_cve
+from backend.services.osv_service import query_osv
 
 _IP_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$")
 _CVE_RE = re.compile(r"^CVE-\d{4}-\d+$", re.IGNORECASE)
@@ -49,6 +50,19 @@ async def enrich_finding(finding: dict) -> dict:
         tasks["nvd"] = lookup_cve(cve_id)
         enrichment["sources_queried"].append("nvd")
 
+    # OSV enrichment for package vulnerabilities
+    metadata = finding.get("metadata", {}) or {}
+    package = metadata.get("package_name")
+    ecosystem = metadata.get("ecosystem", "PyPI")
+    package_version = metadata.get("package_version")
+
+    if package:
+        tasks["osv"] = query_osv(package, ecosystem, package_version)
+        enrichment["sources_queried"].append("osv")
+    elif cve_id and _CVE_RE.match(cve_id):
+        tasks["osv"] = query_osv(cve_id, ecosystem="")
+        enrichment["sources_queried"].append("osv")
+
     if not tasks:
         enrichment["note"] = "No public asset or CVE to enrich (private IP or no identifier found)"
         return enrichment
@@ -70,6 +84,9 @@ async def enrich_finding(finding: dict) -> dict:
 
     if "nvd" in resolved:
         enrichment["nvd"] = resolved["nvd"]
+
+    if "osv" in resolved:
+        enrichment["osv"] = resolved["osv"]
 
     enrichment["asset"] = asset
     enrichment["cve_id"] = cve_id

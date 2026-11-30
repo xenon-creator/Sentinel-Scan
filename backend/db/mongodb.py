@@ -38,6 +38,8 @@ class MongoDB:
         await cls.db.assets.create_index("asset_id", unique=True)
         await cls.db.assets.create_index("ip_address", unique=True, sparse=True)
         await cls.db.assets.create_index("hostname")
+        await cls.db.users.create_index("email", unique=True)
+        await cls.db.users.create_index("user_id", unique=True)
         await cls.db.threat_intel.create_index("ioc_value")
         await cls.db.threat_intel.create_index("ioc_type")
         await cls.db.threat_intel.create_index("last_seen")

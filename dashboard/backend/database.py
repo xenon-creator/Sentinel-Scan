@@ -1,21 +1,11 @@
-from motor.motor_asyncio import AsyncIOMotorClient
-from dashboard.config.settings import settings
+import sys
+from pathlib import Path
 
-class MongoDB:
-    client: AsyncIOMotorClient = None
-    db = None
+# Add project root to path so we can import the shared MongoDB module
+_project_root = Path(__file__).resolve().parent.parent.parent
+if str(_project_root) not in sys.path:
+    sys.path.insert(0, str(_project_root))
 
-    @classmethod
-    async def connect(cls):
-        cls.client = AsyncIOMotorClient(settings.MONGODB_URL)
-        cls.db = cls.client[settings.MONGODB_DB_NAME]
-        print(f'Connected to MongoDB: {settings.MONGODB_DB_NAME}')
+from backend.db.mongodb import MongoDB, get_db
 
-    @classmethod
-    async def disconnect(cls):
-        if cls.client:
-            cls.client.close()
-            print('Disconnected from MongoDB')
-
-async def get_db():
-    return MongoDB.db
+__all__ = ["MongoDB", "get_db"]

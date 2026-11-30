@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from backend.core.auth import get_current_user
 from backend.db.mongodb import get_db
 from backend.models.finding import (
     FindingResponse,
@@ -12,16 +13,26 @@ from backend.models.finding import (
     Severity,
 )
 
-router = APIRouter(prefix="/findings", tags=["findings"])
+router = APIRouter(
+    prefix="/findings",
+    tags=["findings"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
-@router.get("", response_model=List[FindingResponse])
+@router.get("")
 async def list_findings(
     scan_id: Optional[str] = None,
     severity: Optional[Severity] = None,
     status: Optional[FindingStatus] = None,
-    limit: int = Query(50, le=500),
-    offset: int = 0,
+    scanner: Optional[str] = None,
+    asset: Optional[str] = None,
+    sort_by: Optional[str] = Query(
+        "discovered_at", pattern="^(severity|discovered_at|cvss_score|risk_score)$"
+    ),
+    order: Optional[str] = Query("desc", pattern="^(asc|desc)$"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=500),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     query = {}
@@ -31,34 +42,70 @@ async def list_findings(
         query["severity"] = severity.value
     if status:
         query["status"] = status.value
-    cursor = db.findings.find(query).sort("discovered_at", -1).skip(offset).limit(limit)
-    findings = await cursor.to_list(length=limit)
-    return [
-        FindingResponse(
-            finding_id=f["finding_id"],
-            scan_id=f["scan_id"],
-            title=f["title"],
-            description=f["description"],
-            severity=Severity(f["severity"]),
-            cvss_score=f.get("cvss_score"),
-            cvss_vector=f.get("cvss_vector"),
-            cve_id=f.get("cve_id"),
-            cwe_id=f.get("cwe_id"),
-            affected_asset=f["affected_asset"],
-            affected_component=f.get("affected_component"),
-            port=f.get("port"),
-            protocol=f.get("protocol"),
-            exploit_available=f.get("exploit_available", False),
-            epss_score=f.get("epss_score"),
-            risk_score=f.get("risk_score"),
-            remediation=f.get("remediation"),
-            references=f.get("references", []),
-            status=FindingStatus(f.get("status", "open")),
-            discovered_at=f["discovered_at"],
-            updated_at=f.get("updated_at"),
+    if scanner:
+        query["scanner_name"] = scanner
+    if asset:
+        query["affected_asset"] = asset
+    total = await db.findings.count_documents(query)
+    direction = 1 if order == "asc" else -1
+    pipeline: list = [{"$match": query}]
+    if sort_by == "severity":
+        pipeline.append(
+            {
+                "$addFields": {
+                    "_sev_w": {
+                        "$switch": {
+                            "branches": [
+                                {"case": {"$eq": ["$severity", "critical"]}, "then": 5},
+                                {"case": {"$eq": ["$severity", "high"]}, "then": 4},
+                                {"case": {"$eq": ["$severity", "medium"]}, "then": 3},
+                                {"case": {"$eq": ["$severity", "low"]}, "then": 2},
+                                {"case": {"$eq": ["$severity", "info"]}, "then": 1},
+                            ],
+                            "default": 0,
+                        }
+                    }
+                }
+            }
         )
-        for f in findings
-    ]
+        pipeline.append({"$sort": {"_sev_w": direction}})
+    else:
+        pipeline.append({"$sort": {sort_by: direction}})
+    pipeline += [{"$skip": (page - 1) * limit}, {"$limit": limit}]
+    findings = await db.findings.aggregate(pipeline).to_list(length=limit)
+    return {
+        "data": [
+            FindingResponse(
+                finding_id=f["finding_id"],
+                scan_id=f["scan_id"],
+                scanner_name=f.get("scanner_name", "unknown"),
+                title=f["title"],
+                description=f["description"],
+                severity=Severity(f["severity"]),
+                cvss_score=f.get("cvss_score"),
+                cvss_vector=f.get("cvss_vector"),
+                cve_id=f.get("cve_id"),
+                cwe_id=f.get("cwe_id"),
+                affected_asset=f["affected_asset"],
+                affected_component=f.get("affected_component"),
+                port=f.get("port"),
+                protocol=f.get("protocol"),
+                exploit_available=f.get("exploit_available", False),
+                epss_score=f.get("epss_score"),
+                risk_score=f.get("risk_score"),
+                remediation=f.get("remediation"),
+                references=f.get("references", []),
+                status=FindingStatus(f.get("status", "open")),
+                discovered_at=f["discovered_at"],
+                updated_at=f.get("updated_at"),
+            )
+            for f in findings
+        ],
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": (total + limit - 1) // limit if total > 0 else 0,
+    }
 
 
 @router.get("/{finding_id}", response_model=FindingResponse)
@@ -69,6 +116,7 @@ async def get_finding(finding_id: str, db: AsyncIOMotorDatabase = Depends(get_db
     return FindingResponse(
         finding_id=finding["finding_id"],
         scan_id=finding["scan_id"],
+        scanner_name=finding.get("scanner_name", "unknown"),
         title=finding["title"],
         description=finding["description"],
         severity=Severity(finding["severity"]),
@@ -114,6 +162,7 @@ async def update_finding(
     return FindingResponse(
         finding_id=updated_finding["finding_id"],
         scan_id=updated_finding["scan_id"],
+        scanner_name=updated_finding.get("scanner_name", "unknown"),
         title=updated_finding["title"],
         description=updated_finding["description"],
         severity=Severity(updated_finding["severity"]),

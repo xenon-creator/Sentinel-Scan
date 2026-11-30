@@ -56,6 +56,8 @@ class ScanResponse(BaseModel):
     scan_types: List[ScanType]
     status: ScanStatus
     progress: int = 0
+    phase: Optional[str] = None
+    logs: Optional[List[dict]] = None
     findings_count: int = 0
     risk_score: Optional[float] = None
     severity_breakdown: Optional[SeverityBreakdown] = None
@@ -75,6 +77,9 @@ class ScanDocument(BaseModel):
     options: dict = {}
     status: str = ScanStatus.QUEUED.value
     progress: int = 0
+    phase: Optional[str] = None
+    logs: List[dict] = []
+    task_id: Optional[str] = None
     findings_count: int = 0
     risk_score: Optional[float] = None
     severity_breakdown: dict = {

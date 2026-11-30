@@ -131,7 +131,7 @@ sentinel-scan/
 │
 ├── scripts/                      # Utility scripts
 │   ├── setup.sh                 # Initial setup
-│   ├── seed_db.py               # Database seeding
+│   ├── seed_demo_data.py        # Demo data seeder (dev tool, random data)
 │   └── run_tests.sh             # Test runner
 │
 ├── k8s/                          # Kubernetes manifests

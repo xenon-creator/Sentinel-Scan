@@ -108,6 +108,44 @@ curl -o report.html http://localhost:8000/api/v1/zap/scan/<scan_id>/report/html
 
 ---
 
+## Terminal Dashboard
+
+The dashboard in `dashboard/frontend` is a keyboard-driven, terminal-style UI over the core API. There is no demo data anywhere in it: every table, counter and log line is fetched live from the backend, and polling stops once a scan reaches a terminal state. The API requires authentication, so the first screen is a small login/register form.
+
+### Running it
+
+Local development:
+
+```bash
+cd dashboard/frontend
+npm install
+npm run dev          # serves on http://localhost:3000
+```
+
+The API base URL is set through one environment variable, `VITE_API_BASE_URL` (default `http://localhost:8000`). Copy `dashboard/frontend/.env.example` to `dashboard/frontend/.env` to override it.
+
+With Docker Compose (serves frontend + backend together):
+
+```bash
+docker compose up -d
+```
+
+This builds the dashboard as a static bundle behind nginx on port 3000, alongside the core API (8000), Celery worker, MongoDB, Redis and the ZAP daemon.
+
+### Pages
+
+* `[1] scan` — new-scan form. Target validation (IP/CIDR/domain/URL), scanner suggestion, quick/full intensity with an active-attack warning for `full`, a required authorization checkbox, and typed confirmation for external targets. Shows the five most recent scans underneath.
+* `[2] scans` — scan history with status filter and target search; click a row for the live view.
+* `/scans/<id>` — live scan view: real phase/progress from the API, timestamped log stream (with pause scroll), findings appearing as scanners finish, severity counters, `[ stop ]`, and HTML/JSON exports once completed.
+* `[3] findings` — filterable, sortable findings table; click a row for a detail panel with remediation, references and threat-intel enrichment (NVD, VirusTotal, AbuseIPDB, OSV). Finding status can be updated (open / in progress / resolved / false positive / accepted risk).
+* `[4] assets` — assets discovered by scans (identifier, risk score, open-finding count, last scanned).
+* `[5] reports` — completed scans with HTML/JSON downloads and a sandboxed HTML preview.
+* `[6] zap` — ZAP daemon status, backend health, registered scanners and threat-intel provider configuration (configured yes/no; keys are never displayed).
+
+Keys `1`–`6` switch pages. When the backend is unreachable a banner shows the configured URL and all actions are disabled — the UI never falls back to sample data.
+
+---
+
 ## 📂 Project Structure Overview
 
 *   `backend/core/`: Orchestration, plugin management, and structured logging.
@@ -116,7 +154,8 @@ curl -o report.html http://localhost:8000/api/v1/zap/scan/<scan_id>/report/html
 *   `backend/api/routes/`: FastAPI endpoints for assets, findings, scans, and ZAP.
 *   `backend/models/`: Pydantic models defining the data schemas.
 *   `backend/templates/`: Jinja2 HTML templates for reporting.
-*   `sentinel_cli.py`: The standalone command-line interface.
+*   `scripts/sentinel_cli.py`: The standalone command-line interface.
+*   `dashboard/frontend/`: Terminal-style dashboard (Vite + React + TypeScript).
 
 ---
 

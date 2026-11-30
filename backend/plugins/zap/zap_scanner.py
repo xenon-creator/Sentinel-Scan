@@ -151,6 +151,7 @@ class ZapScanner(ScannerPlugin):
         self,
         target: str,
         timeout: Optional[int] = None,
+        notify=None,
     ) -> Dict[str, Any]:
         """
         Phase 2: Spider/crawl the target to discover all endpoints.
@@ -158,6 +159,8 @@ class ZapScanner(ScannerPlugin):
         Args:
             target: Target URL.
             timeout: Maximum time in seconds (default: spider_timeout config).
+            notify: Optional sync fn(phase, progress, message) — safe to call
+                from the polling thread (it bridges onto the event loop).
 
         Returns:
             Dict with spider results including URLs found.
@@ -181,6 +184,9 @@ class ZapScanner(ScannerPlugin):
 
                 progress = int(zap.spider.status(scan_id))
                 logger.debug(f"Spider progress: {progress}%")
+                if notify:
+                    notify("spider", 10 + int(progress * 0.30),
+                           f"spider {progress}% ({_timeout}s timeout)")
                 if progress >= 100:
                     break
                 time.sleep(POLL_INTERVAL)
@@ -202,6 +208,7 @@ class ZapScanner(ScannerPlugin):
     async def wait_for_passive_scan(
         self,
         timeout: Optional[int] = None,
+        notify=None,
     ) -> Dict[str, Any]:
         """
         Phase 3: Wait for the passive scan queue to drain.
@@ -232,11 +239,16 @@ class ZapScanner(ScannerPlugin):
                 logger.debug(
                     f"Passive scan queue: {records_remaining} records remaining"
                 )
+                if notify:
+                    notify("passive", 45,
+                           f"passive scan queue: {records_remaining} records remaining")
                 if records_remaining == 0:
                     break
                 time.sleep(2)
 
             logger.info("🔍 Passive scan completed")
+            if notify:
+                notify("passive", 55, "passive scan completed")
             return {
                 "status": "completed",
                 "timed_out": (time.time() - start_time) > _timeout,
@@ -248,6 +260,7 @@ class ZapScanner(ScannerPlugin):
         self,
         target: str,
         timeout: Optional[int] = None,
+        notify=None,
     ) -> Dict[str, Any]:
         """
         Phase 4: Run active scan (attack phase) against the target.
@@ -280,12 +293,17 @@ class ZapScanner(ScannerPlugin):
 
                 progress = int(zap.ascan.status(scan_id))
                 logger.debug(f"Active scan progress: {progress}%")
+                if notify:
+                    notify("active", 55 + int(progress * 0.40),
+                           f"active scan {progress}% (sending real attack payloads)")
                 if progress >= 100:
                     break
                 time.sleep(POLL_INTERVAL)
 
             elapsed = time.time() - start_time
             logger.info(f"⚔️  Active scan completed in {elapsed:.1f}s")
+            if notify:
+                notify("active", 95, f"active scan completed in {elapsed:.1f}s")
             return {
                 "scan_id": scan_id,
                 "duration_seconds": round(elapsed, 2),
@@ -315,7 +333,7 @@ class ZapScanner(ScannerPlugin):
     # ------------------------------------------------------------------
 
     async def scan(
-        self, target: str, options: Optional[Dict] = None
+        self, target: str, options: Optional[Dict] = None, progress_cb=None
     ) -> ScanResult:
         """
         Execute the full ZAP scanning pipeline.
@@ -326,6 +344,8 @@ class ZapScanner(ScannerPlugin):
                 - ``scan_intensity``: ``"quick"`` or ``"full"`` (default: ``"full"``).
                 - ``spider_timeout``: Override spider timeout.
                 - ``active_scan_timeout``: Override active scan timeout.
+            progress_cb: Optional async ``cb(phase, progress, message)`` invoked
+                (thread-safely) at each phase transition and progress poll.
 
         Returns:
             ``ScanResult`` with parsed findings.
@@ -351,6 +371,17 @@ class ZapScanner(ScannerPlugin):
         self.parser = ZapParser(target)
         start_time = datetime.utcnow()
 
+        # Phase polls run inside asyncio.to_thread; bridge their notify calls
+        # back onto the running event loop so progress_cb stays coroutine-safe.
+        loop = asyncio.get_running_loop()
+
+        def _notify(phase: str, progress: int, message: str) -> None:
+            if progress_cb is None:
+                return
+            asyncio.run_coroutine_threadsafe(
+                progress_cb(phase, progress, message), loop
+            )
+
         logger.info(
             f"🚀 Starting ZAP scan on {target}",
             extra={"intensity": intensity},
@@ -358,24 +389,39 @@ class ZapScanner(ScannerPlugin):
 
         try:
             # Step 1: Open URL through ZAP proxy to seed sites tree
+            _notify("validation", 5, f"validating target and seeding site tree: {target}")
             await asyncio.to_thread(self.client.open_url, target)
 
             # Step 2: Spider scan
-            spider_result = await self.spider_scan(target, timeout=spider_timeout)
+            _notify("spider", 10, "starting spider (crawl endpoints)")
+            spider_result = await self.spider_scan(
+                target, timeout=spider_timeout, notify=_notify
+            )
+            _notify(
+                "spider", 40,
+                f"spider finished — {spider_result.get('urls_found', 0)} urls discovered",
+            )
 
             # Step 3: Wait for passive scan
-            await self.wait_for_passive_scan()
+            _notify("passive", 45, "waiting for passive scan queue to drain")
+            await self.wait_for_passive_scan(notify=_notify)
 
             # Step 4: Active scan (only in "full" mode)
             active_result = None
             if intensity == "full":
+                _notify("active", 55, "starting active scan (real attack payloads)")
                 active_result = await self.active_scan(
-                    target, timeout=active_timeout
+                    target, timeout=active_timeout, notify=_notify
                 )
             else:
                 logger.info(
                     "⏩ Skipping active scan (quick mode)"
                 )
+                _notify("passive", 55, "quick mode — active scan skipped")
+
+            # Step 5: Fetch and parse alerts
+            _notify("fetching_alerts", 96, "fetching and parsing alerts")
+            raw_alerts = await self.fetch_alerts(target)
 
             # Step 5: Fetch and parse alerts
             raw_alerts = await self.fetch_alerts(target)

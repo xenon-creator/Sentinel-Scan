@@ -1,12 +1,15 @@
-from typing import List
-
 from fastapi import APIRouter, Depends, HTTPException
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from backend.core.auth import get_current_user
 from backend.db.mongodb import get_db
 from backend.models.asset import AssetDocument, AssetRequest, AssetResponse
 
-router = APIRouter(prefix="/assets", tags=["assets"])
+router = APIRouter(
+    prefix="/assets",
+    tags=["assets"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.post("", response_model=AssetResponse, status_code=201)
@@ -40,27 +43,36 @@ async def register_asset(
     )
 
 
-@router.get("", response_model=List[AssetResponse])
+@router.get("")
 async def list_assets(
-    limit: int = 100, offset: int = 0, db: AsyncIOMotorDatabase = Depends(get_db)
+    page: int = 1,
+    limit: int = 100,
+    db: AsyncIOMotorDatabase = Depends(get_db),
 ):
-    cursor = db.assets.find().sort("created_at", -1).skip(offset).limit(limit)
+    total = await db.assets.count_documents({})
+    cursor = db.assets.find().sort("created_at", -1).skip((page - 1) * limit).limit(limit)
     assets = await cursor.to_list(length=limit)
-    return [
-        AssetResponse(
-            asset_id=asset["asset_id"],
-            hostname=asset.get("hostname"),
-            ip_address=asset.get("ip_address"),
-            asset_type=asset["asset_type"],
-            criticality=asset["criticality"],
-            tags=asset.get("tags", []),
-            vulnerability_count=asset.get("vulnerability_count", 0),
-            last_scanned=asset.get("last_scanned"),
-            risk_score=asset.get("risk_score"),
-            created_at=asset["created_at"],
-        )
-        for asset in assets
-    ]
+    return {
+        "data": [
+            AssetResponse(
+                asset_id=asset["asset_id"],
+                hostname=asset.get("hostname"),
+                ip_address=asset.get("ip_address"),
+                asset_type=asset["asset_type"],
+                criticality=asset["criticality"],
+                tags=asset.get("tags", []),
+                vulnerability_count=asset.get("vulnerability_count", 0),
+                last_scanned=asset.get("last_scanned"),
+                risk_score=asset.get("risk_score"),
+                created_at=asset["created_at"],
+            )
+            for asset in assets
+        ],
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": (total + limit - 1) // limit if total > 0 else 0,
+    }
 
 
 @router.get("/{asset_id}", response_model=AssetResponse)

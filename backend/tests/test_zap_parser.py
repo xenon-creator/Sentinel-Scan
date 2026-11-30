@@ -5,7 +5,6 @@ Tests alert-to-finding mapping, risk normalization, severity summary,
 and JSON report generation using mock ZAP alert data.
 """
 
-import pytest
 from backend.plugins.zap.zap_parser import ZapParser
 
 

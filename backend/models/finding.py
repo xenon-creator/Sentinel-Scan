@@ -25,6 +25,7 @@ class FindingStatus(str, Enum):
 class FindingResponse(BaseModel):
     finding_id: str
     scan_id: str
+    scanner_name: str = "unknown"
     title: str
     description: str
     severity: Severity

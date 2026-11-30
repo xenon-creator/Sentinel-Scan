@@ -4,19 +4,19 @@ ZAP API Routes — Dedicated endpoints for OWASP ZAP web scanning.
 Provides scan initiation, status polling, and report download endpoints.
 """
 
-import uuid
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pydantic import BaseModel, Field
 
+from backend.core.auth import get_current_user
 from backend.core.plugin_manager import plugin_manager
 from backend.db.mongodb import get_db
 from backend.models.scan import ScanDocument, ScanStatus
-from backend.core.orchestrator import scan_orchestrator
 from backend.services.report_generator import ReportGenerator
+from backend.tasks.scan_tasks import execute_scan_task
 
 router = APIRouter(prefix="/zap", tags=["zap"])
 
@@ -95,18 +95,16 @@ async def check_zap_status():
 @router.post("/scan", response_model=ZapScanResponse, status_code=201)
 async def start_zap_scan(
     request: ZapScanRequest,
-    background_tasks: BackgroundTasks,
     db: AsyncIOMotorDatabase = Depends(get_db),
+    user: dict = Depends(get_current_user),
 ):
     """Start a new ZAP web vulnerability scan."""
-    # Validate target scheme
     if not request.target.startswith(("http://", "https://")):
         raise HTTPException(
             status_code=400,
             detail="Target must start with http:// or https://",
         )
 
-    # Create scan document
     scan_doc = ScanDocument(
         target=request.target,
         scan_types=["web"],
@@ -118,9 +116,7 @@ async def start_zap_scan(
     )
     await db.scans.insert_one(scan_doc.model_dump())
 
-    # Run scan in background
-    background_tasks.add_task(
-        scan_orchestrator.execute_scan,
+    execute_scan_task.delay(
         scan_id=scan_doc.scan_id,
         target=scan_doc.target,
         scan_types=["web"],

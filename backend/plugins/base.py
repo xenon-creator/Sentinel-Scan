@@ -34,7 +34,12 @@ class ScannerPlugin(ABC):
         pass
 
     @abstractmethod
-    async def scan(self, target: str, options: Optional[Dict] = None) -> ScanResult:
+    async def scan(
+        self, target: str, options: Optional[Dict] = None, progress_cb=None
+    ) -> ScanResult:
+        """Run a scan. ``progress_cb(phase, progress, message)`` is an optional
+        async callback the plugin may call to report live progress; the
+        orchestrator wires it to the scan document."""
         pass
 
     @abstractmethod
