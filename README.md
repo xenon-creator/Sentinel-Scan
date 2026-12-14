@@ -1,165 +1,115 @@
-# 🛡️ Sentinel-Scan
-
-> **Next-Generation Unified Threat Intelligence & Vulnerability Scanning Platform**
+# Sentinel-Scan
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-green.svg)](https://fastapi.tiangolo.com/)
 
-Sentinel-Scan is an enterprise-grade cybersecurity platform designed for SOC teams, DevSecOps engineers, and security professionals. It unifies network scanning, web application vulnerability detection, and automated threat intelligence enrichment into a single, scalable ecosystem.
+Sentinel-Scan is a vulnerability scanning and threat intelligence platform built on FastAPI, Nmap, and OWASP ZAP. It runs network and web scans, enriches findings against public threat feeds, and serves a terminal-style React dashboard.
 
----
+## Features
 
-## ✨ Comprehensive Feature Set
+- **Network scanning (Nmap):** Port scanning, service detection, OS fingerprinting, and severity categorization for exposed ports.
+- **Web scanning (OWASP ZAP):** Connects to the ZAP daemon for target validation, spider crawling, passive analysis, and active scanning (`quick` for spider/passive, `full` for active).
+- **Threat intelligence enrichment:** Queries NVD (CVSS scores and CVE details), VirusTotal (IP/domain checks), AbuseIPDB (IP reputation), and OSV (open-source package vulnerabilities).
+- **Reporting:** Exports HTML reports (Jinja2 templates with severity charts) and JSON reports.
+- **CLI (`scripts/sentinel_cli.py`):** Runs scans from the terminal with phase progress bars, external-target authorization prompts, and HTML/JSON export.
+- **REST API:** FastAPI endpoints under `/api/v1` for `/scans`, `/findings`, `/assets`, `/zap`, `/auth`, `/stats`, and `/system`.
 
-### 🔍 Multi-Scanner Architecture
-A robust plugin system that dynamically loads and orchestrates multiple security scanners:
-*   **Network Scanning (Nmap):** Performs port scanning, service detection, and OS fingerprinting. Automatically categorizes severity based on exposed critical ports and services.
-*   **Web Application Scanning (OWASP ZAP):** Deep integration with the OWASP ZAP daemon. Features a multi-phase pipeline: target validation, spider crawling, passive analysis, and active attacking (with authorization warnings). Supports `quick` (spider/passive) and `full` (active) scan intensities.
+## Architecture
 
-### 🧠 Threat Intelligence Enrichment
-Automatically enriches findings with contextual data from global threat feeds:
-*   **NVD (National Vulnerability Database):** Fetches CVSS scores, vectors, and detailed vulnerability descriptions for discovered CVEs.
-*   **VirusTotal:** Scans IPs and domains against 70+ antivirus scanners and URL/domain blocklisting services.
-*   **AbuseIPDB:** Checks IP addresses for reported malicious activity and provides confidence scores.
-*   **OSV (Open Source Vulnerabilities):** Queries the OSV database for package vulnerabilities.
+1. **FastAPI backend (`backend/`):** Orchestrates scanner plugins, handles JWT authentication, and serves the REST API.
+2. **Database:** Supports **Supabase (PostgreSQL)** when `SUPABASE_URL` and `SUPABASE_KEY` are set in `.env`, or **MongoDB** (`MONGODB_URL`) by default.
+3. **Redis & Celery:** Background task queue for long-running scans.
+4. **Scanner daemons:** External OWASP ZAP daemon and Nmap binary.
 
-### 📊 Advanced Reporting Engine
-Translates raw scanner data into actionable insights:
-*   **HTML Reports:** Generates responsive, dark-themed HTML reports using Jinja2 templates. Features visual severity bar charts, color-coded findings, and print support.
-*   **JSON Reports:** Produces structured JSON data for easy integration with external SIEMs, dashboards, or CI/CD pipelines.
-
-### 💻 Command-Line Interface (CLI)
-A powerful, standalone CLI (`sentinel_cli.py`) for engineers who prefer the terminal:
-*   Initiate scans directly from the command line.
-*   Real-time progress bars for scan phases (e.g., ZAP spidering, active scanning).
-*   Built-in target authorization warnings to prevent accidental scanning of unauthorized external domains.
-*   Options to export results directly to HTML or JSON.
-
-### 🔌 API-First Design
-Built on FastAPI, the entire platform is accessible via a RESTful API:
-*   `/api/v1/scans`: Start, stop, and monitor multi-tool scans.
-*   `/api/v1/findings`: Retrieve, filter, and update vulnerabilities.
-*   `/api/v1/assets`: Manage target assets and track their risk scores over time.
-*   `/api/v1/zap`: Dedicated endpoints for precise control over the ZAP integration.
-
----
-
-## 🏗️ Architecture
-
-Sentinel-Scan utilizes a modern, decoupled microservices architecture:
-
-1.  **FastAPI Backend:** The core orchestration engine. Handles API requests, coordinates plugins, and manages the database.
-2.  **MongoDB:** The primary datastore for assets, scan histories, and vulnerabilities. Provides flexible schema support for diverse findings.
-3.  **Redis & Celery (Planned/Partial):** Used for background task queuing, ensuring long-running scans don't block the API.
-4.  **Scanner Daemons (e.g., ZAP):** External tools running in their own containers, communicated with via their respective APIs.
-
----
-
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
-*   Docker & Docker Compose
-*   Python 3.11+ (for local CLI usage)
 
-### Installation (Docker Compose)
+- Python 3.11+
+- Node.js 18+ (for the dashboard)
+- Docker & Docker Compose (optional, for containerized MongoDB, Redis, and ZAP)
 
-1.  Clone the repository and prepare the environment:
-    ```bash
-    git clone <repository_url>
-    cd sentinel-scan
-    cp .env.example .env
-    ```
-2.  Update the `.env` file with your API keys (VirusTotal, NVD, AbuseIPDB).
-3.  Start the infrastructure (MongoDB, Redis, ZAP Daemon, FastAPI):
-    ```bash
-    docker-compose up -d
-    ```
+### Local Setup
 
-### Using the CLI (`sentinel_cli.py`)
+1. Clone the repository and copy the environment file:
+   ```bash
+   git clone https://github.com/xenon-creator/Sentinel-Scan.git
+   cd Sentinel-Scan
+   cp .env.example .env
+   ```
+2. Add your database credentials (`SUPABASE_URL` / `SUPABASE_KEY` or `MONGODB_URL`), `SECRET_KEY`, and optional API keys (`NVD_API_KEY`, `VIRUSTOTAL_API_KEY`, `ABUSEIPDB_API_KEY`) to `.env`.
+3. Start the backend:
+   ```bash
+   python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
+4. Start the frontend:
+   ```bash
+   cd dashboard/frontend
+   npm install
+   npm run dev
+   ```
+   The dashboard runs at `http://localhost:3000` and connects to `VITE_API_BASE_URL` (default `http://localhost:8000`).
 
-Ensure your environment is set up (or you are connected to the Docker network) and run:
-
-```bash
-# 1. Check if the ZAP daemon is running and reachable
-python sentinel_cli.py --zap-status
-
-# 2. Run a "quick" web scan (Spider + Passive Analysis only)
-python sentinel_cli.py --target http://example.local --scan zap --intensity quick
-
-# 3. Run a "full" active web scan and export an HTML report
-python sentinel_cli.py --target http://example.local --scan zap --intensity full --export html
-```
-
-### Using the REST API
-
-```bash
-# Start a ZAP scan via API
-curl -X POST http://localhost:8000/api/v1/zap/scan \
-  -H "Content-Type: application/json" \
-  -d '{"target": "http://example.local", "intensity": "quick"}'
-
-# Check the status of a specific scan
-curl http://localhost:8000/api/v1/zap/scan/<scan_id>/status
-
-# Download the HTML report for a completed scan
-curl -o report.html http://localhost:8000/api/v1/zap/scan/<scan_id>/report/html
-```
-
----
-
-## Terminal Dashboard
-
-The dashboard in `dashboard/frontend` is a keyboard-driven, terminal-style UI over the core API. There is no demo data anywhere in it: every table, counter and log line is fetched live from the backend, and polling stops once a scan reaches a terminal state. The API requires authentication, so the first screen is a small login/register form.
-
-### Running it
-
-Local development:
-
-```bash
-cd dashboard/frontend
-npm install
-npm run dev          # serves on http://localhost:3000
-```
-
-The API base URL is set through one environment variable, `VITE_API_BASE_URL` (default `http://localhost:8000`). Copy `dashboard/frontend/.env.example` to `dashboard/frontend/.env` to override it.
-
-With Docker Compose (serves frontend + backend together):
+### Docker Compose
 
 ```bash
 docker compose up -d
 ```
 
-This builds the dashboard as a static bundle behind nginx on port 3000, alongside the core API (8000), Celery worker, MongoDB, Redis and the ZAP daemon.
+This starts the frontend behind nginx on port `3000`, the FastAPI backend on port `8000`, Celery worker, MongoDB, Redis, and the ZAP daemon.
 
-### Pages
+### CLI Usage
 
-* `[1] scan` — new-scan form. Target validation (IP/CIDR/domain/URL), scanner suggestion, quick/full intensity with an active-attack warning for `full`, a required authorization checkbox, and typed confirmation for external targets. Shows the five most recent scans underneath.
-* `[2] scans` — scan history with status filter and target search; click a row for the live view.
-* `/scans/<id>` — live scan view: real phase/progress from the API, timestamped log stream (with pause scroll), findings appearing as scanners finish, severity counters, `[ stop ]`, and HTML/JSON exports once completed.
-* `[3] findings` — filterable, sortable findings table; click a row for a detail panel with remediation, references and threat-intel enrichment (NVD, VirusTotal, AbuseIPDB, OSV). Finding status can be updated (open / in progress / resolved / false positive / accepted risk).
-* `[4] assets` — assets discovered by scans (identifier, risk score, open-finding count, last scanned).
-* `[5] reports` — completed scans with HTML/JSON downloads and a sandboxed HTML preview.
-* `[6] zap` — ZAP daemon status, backend health, registered scanners and threat-intel provider configuration (configured yes/no; keys are never displayed).
+```bash
+# Check ZAP daemon status
+python scripts/sentinel_cli.py --zap-status
 
-Keys `1`–`6` switch pages. When the backend is unreachable a banner shows the configured URL and all actions are disabled — the UI never falls back to sample data.
+# Run a quick web scan (spider + passive analysis)
+python scripts/sentinel_cli.py --target http://example.local --scan zap --intensity quick
 
----
+# Run a full active web scan and export an HTML report
+python scripts/sentinel_cli.py --target http://example.local --scan zap --intensity full --export html
+```
 
-## 📂 Project Structure Overview
+### REST API Examples
 
-*   `backend/core/`: Orchestration, plugin management, and structured logging.
-*   `backend/plugins/`: Scanner integrations (`base.py`, `nmap_scanner.py`, `zap/`).
-*   `backend/services/`: Threat intel enrichment and HTML/JSON report generation.
-*   `backend/api/routes/`: FastAPI endpoints for assets, findings, scans, and ZAP.
-*   `backend/models/`: Pydantic models defining the data schemas.
-*   `backend/templates/`: Jinja2 HTML templates for reporting.
-*   `scripts/sentinel_cli.py`: The standalone command-line interface.
-*   `dashboard/frontend/`: Terminal-style dashboard (Vite + React + TypeScript).
+```bash
+# Start a ZAP scan
+curl -X POST http://localhost:8000/api/v1/zap/scan \
+  -H "Content-Type: application/json" \
+  -d '{"target": "http://example.local", "intensity": "quick"}'
 
----
+# Check scan status
+curl http://localhost:8000/api/v1/zap/scan/<scan_id>/status
 
-## ⚠️ Disclaimer & Authorization
+# Download HTML report
+curl -o report.html http://localhost:8000/api/v1/zap/scan/<scan_id>/report/html
+```
 
-**Always ensure you have explicit, written authorization to scan a target.** 
-Features like the OWASP ZAP "full" scan mode send real attack payloads to the target. Sentinel-Scan includes warnings for external domains, but it is the user's responsibility to comply with all applicable laws and regulations.
+## Terminal Dashboard
+
+The dashboard in `dashboard/frontend` is a keyboard-driven UI over the core API. Every table, counter, and log line is fetched live from the backend. Keys `1`–`6` switch pages:
+
+- `[1] scan` — New-scan form with target validation, scanner selection, `quick`/`full` intensity, and authorization confirmation.
+- `[2] scans` — Scan history with status filter and target search; click a row for `/scans/<id>` live phase progress, log stream, and exports.
+- `[3] findings` — Filterable, sortable findings table with remediation, references, threat-intel enrichment, and status updates.
+- `[4] assets` — Discovered assets with risk score, open-finding count, and last-scanned timestamp.
+- `[5] reports` — Completed scans with HTML/JSON downloads and a sandboxed HTML preview.
+- `[6] zap` — ZAP daemon status, backend health, registered scanners, and threat-intel provider status.
+
+## Project Structure
+
+- `backend/core/` — Orchestration, plugin management, authentication, and logging.
+- `backend/db/` — Database adapters (`supabase_db.py`, `mongodb.py`).
+- `backend/plugins/` — Scanner integrations (`base.py`, `nmap_scanner.py`, `zap/`).
+- `backend/services/` — Threat-intel enrichment and HTML/JSON report generation.
+- `backend/api/routes/` — FastAPI endpoints.
+- `backend/models/` — Pydantic schemas.
+- `backend/templates/` — Jinja2 HTML report templates.
+- `scripts/sentinel_cli.py` — Standalone CLI.
+- `dashboard/frontend/` — Vite + React + TypeScript dashboard.
+
+## Disclaimer
+
+Always obtain explicit written authorization before scanning any target. The OWASP ZAP `full` scan mode sends active attack payloads. You are responsible for complying with all applicable laws and regulations.

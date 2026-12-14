@@ -11,6 +11,11 @@ class MongoDB:
 
     @classmethod
     async def connect(cls):
+        if settings.SUPABASE_URL and settings.SUPABASE_KEY:
+            from backend.db.supabase_db import SupabaseDatabase
+            cls.db = SupabaseDatabase(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+            print("✅ Connected to Supabase PostgreSQL")
+            return
         cls.client = AsyncIOMotorClient(settings.MONGODB_URL)
         cls.db = cls.client[settings.MONGODB_DB_NAME]
         await cls.create_indexes()
